@@ -5,19 +5,40 @@ import { stringify } from 'yaml';
 
 import { litestreamCredentials, type StorageConfig } from './storage';
 
+/**
+ * Background work scaled to the upload interval. At the default of one second
+ * Litestream's own defaults apply. A slower interval also slows the L0
+ * retention check (two LISTs per run, even when idle) and compaction, which
+ * otherwise dominate requests on an object store that bills each one.
+ */
+function cadence(syncSeconds: number): Record<string, unknown> {
+  if (syncSeconds <= 1) return {};
+  return {
+    'l0-retention-check-interval': `${Math.max(15, 5 * syncSeconds)}s`,
+    levels: [
+      { interval: `${Math.max(30, 5 * syncSeconds)}s` },
+      { interval: '1h' },
+      { interval: '24h' },
+    ],
+  };
+}
+
 /** Generated without credentials; env expansion is disabled to preserve literal paths. */
 export function litestreamConfig(
   storage: StorageConfig,
   metricsPort?: number,
   metadataPath?: string
 ): string {
+  const syncSeconds = storage.syncSeconds ?? 1;
   return stringify({
     // Loopback only: Litestream's Prometheus endpoint feeds the sync monitor.
     ...(metricsPort === undefined ? {} : { addr: `127.0.0.1:${metricsPort}` }),
+    ...cadence(syncSeconds),
     dbs: [
       {
         path: storage.path,
         ...(metadataPath === undefined ? {} : { 'meta-path': metadataPath }),
+        ...(syncSeconds > 1 ? { 'monitor-interval': `${syncSeconds}s` } : {}),
         replica: {
           type: 's3',
           bucket: storage.bucket,
@@ -26,7 +47,7 @@ export function litestreamConfig(
           ...(storage.endpoint
             ? { endpoint: storage.endpoint, 'force-path-style': true }
             : {}),
-          'sync-interval': '1s',
+          'sync-interval': `${syncSeconds}s`,
         },
       },
     ],

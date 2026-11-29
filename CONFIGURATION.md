@@ -81,6 +81,7 @@ S3 failures.
 | `PORT`                          | `8080`; an integer from 1 to 65535. Use an unused port above 1023 without root privileges.                                                                                                                                                                                                                                           |
 | `FLEET_LITESTREAM_BIN`          | `litestream` on PATH; must report version 0.5.17.                                                                                                                                                                                                                                                                                    |
 | `FLEET_STARTUP_TIMEOUT_SECONDS` | `60` per restore/initial-sync operation; integer 1–3600. Increase for large databases or slow object storage. A stalled startup is terminated with a nonzero exit, preserving local data for investigation. No deadline is applied to the running controller.                                                                        |
+| `FLEET_REPLICATION_SYNC_SECONDS` | `1`; integer 1–300. Seconds between Litestream uploads. Above 1 it also sets `monitor-interval`, slows the L0 retention check to five intervals (minimum 15 s) and compacts at five intervals / 1 h / 24 h. On object stores that bill every request (Cloudflare R2 Class A), `60` cuts an idle controller from roughly 350,000+ requests a month to tens of thousands; an abrupt host loss can then lose up to about two intervals of writes. Graceful shutdown and hand-over still run the final sync. |
 | `FLEET_ENROLLMENT_TOKENS`       | `[]`. Nodes require manual approval unless they present an enrollment token whose SHA-256 is listed here: a JSON array (at most 16) of `{ "sha256": "<64 hex>", "role": "<active role>" \| null }`. A matching token approves the node and assigns the role when the node has none. `FLEET_ROLE_TOKEN_HASHES` is refused at startup. |
 
 ### GitHub Actions runners (optional)
@@ -257,7 +258,8 @@ restored automatically on first start.
   A waiting instance takes over once the record has stayed unchanged for
   `FLEET_OWNERSHIP_EXPIRE_SECONDS` (default 30, minimum 15, at least six renewals)
   by its own clock. Recent
-  unreplicated writes (about one second) can be lost.
+  unreplicated writes (about one `FLEET_REPLICATION_SYNC_SECONDS` interval,
+  one second by default) can be lost.
 - **Fencing.** An owner that cannot renew for two thirds of the expiry (timed
   from before its last successful request) stops serving at least five seconds
   before anyone may take over. A paused or partitioned owner
