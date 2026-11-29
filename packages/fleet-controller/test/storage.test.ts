@@ -85,6 +85,31 @@ describe('single-node configuration', () => {
       ],
     });
   });
+  test('replication defaults to one-second uploads with Litestream background defaults', () => {
+    const storage = readControllerEnv(valid).storage;
+    const config = parse(litestreamConfig(storage));
+    expect(config['l0-retention-check-interval']).toBeUndefined();
+    expect(config.levels).toBeUndefined();
+    expect(config.dbs[0]['monitor-interval']).toBeUndefined();
+    expect(config.dbs[0].replica['sync-interval']).toBe('1s');
+  });
+  test('a slower replication interval slows uploads, retention checks and compaction', () => {
+    const storage = readControllerEnv({
+      ...valid,
+      FLEET_REPLICATION_SYNC_SECONDS: '60',
+    }).storage;
+    expect(parse(litestreamConfig(storage))).toMatchObject({
+      'l0-retention-check-interval': '300s',
+      levels: [{ interval: '300s' }, { interval: '1h' }, { interval: '24h' }],
+      dbs: [{ 'monitor-interval': '60s', replica: { 'sync-interval': '60s' } }],
+    });
+  });
+  test('FLEET_REPLICATION_SYNC_SECONDS must be an integer from 1 to 300', () => {
+    for (const value of ['0', '301', '1.5', 'soon'])
+      expect(() =>
+        readControllerEnv({ ...valid, FLEET_REPLICATION_SYNC_SECONDS: value })
+      ).toThrow('FLEET_REPLICATION_SYNC_SECONDS');
+  });
   test('generic S3_* names configure storage when Fleet names are unset', () => {
     const storage = readControllerEnv({
       FLEET_ADMIN_TOKEN: 'a'.repeat(32),

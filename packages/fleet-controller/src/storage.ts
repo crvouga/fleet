@@ -13,6 +13,8 @@ export interface StorageConfig {
   readonly region: string;
   readonly replicated: true;
   readonly startupTimeoutMs: number;
+  /** Seconds between Litestream uploads (`FLEET_REPLICATION_SYNC_SECONDS`). */
+  readonly syncSeconds?: number;
 }
 const read = (source: Source, key: string) => source[key]?.trim() || undefined;
 
@@ -134,6 +136,16 @@ function timeoutOf(source: Source, problems: string[]): number {
   return value * 1000;
 }
 
+function syncSecondsOf(source: Source, problems: string[]): number {
+  const value = Number(read(source, 'FLEET_REPLICATION_SYNC_SECONDS') ?? '1');
+  if (!Number.isInteger(value) || value < 1 || value > 300) {
+    problems.push(
+      'FLEET_REPLICATION_SYNC_SECONDS must be an integer from 1 to 300; default 1. Larger values cut object-store requests (each upload and cleanup check is a billed request on R2) at the cost of losing up to about twice that many seconds of writes on an abrupt host loss.'
+    );
+  }
+  return value;
+}
+
 /** The S3 credentials Litestream reads from its environment, after alias resolution. */
 export function litestreamCredentials(
   source: Source
@@ -176,6 +188,7 @@ export function readStorage(source: Source, problems: string[]): StorageConfig {
     region,
     replicated: true,
     startupTimeoutMs: timeoutOf(source, problems),
+    syncSeconds: syncSecondsOf(source, problems),
     ...(endpoint ? { endpoint } : {}),
   };
 }
